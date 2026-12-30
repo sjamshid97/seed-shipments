@@ -907,9 +907,17 @@ function jMonthLength(jy, jm){
 }
 /** خواندن تاریخ شمسی از متن کاربر — ارقام فارسی/عربی، جداکنندهٔ / - . و روز/ماه بدون صفر */
 function parseJalali(text){
-  const m = String(normDigits(text == null ? '' : text)).trim().match(/^(\d{4})\s*[\/\-.،,]\s*(\d{1,2})\s*[\/\-.،,]\s*(\d{1,2})$/);
+  // هر دو ترتیب پذیرفته می‌شود: سال/ماه/روز یا روز/ماه/سال — توکن ۴ رقمی تعیین‌کنندهٔ سال است
+  const m = String(normDigits(text == null ? '' : text)).trim().match(/^(\d{1,4})\s*[\/\-.،,]\s*(\d{1,2})\s*[\/\-.،,]\s*(\d{1,4})$/);
   if(!m) return null;
-  const jy = +m[1], jm = +m[2], jd = +m[3];
+  let jy, jm, jd;
+  if(/^\d{4}$/.test(m[1]) && /^\d{1,2}$/.test(m[3])){
+    jy = +m[1]; jm = +m[2]; jd = +m[3];        // سال/ماه/روز
+  } else if(/^\d{1,2}$/.test(m[1]) && /^\d{4}$/.test(m[3])){
+    jd = +m[1]; jm = +m[2]; jy = +m[3];        // روز/ماه/سال
+  } else {
+    return null;                                // مثلاً 140/8/10 یا 10/8/140
+  }
   if(jy < 1300 || jy > 1500) return null;
   if(jm < 1 || jm > 12) return null;
   if(jd < 1 || jd > jMonthLength(jy, jm)) return null;
@@ -1576,7 +1584,7 @@ function renderPackDetailInner(){
         <input data-p="crop" data-sug="crop" autocomplete="off" value="${esc(p.crop)}"
                placeholder="کلیک کنید: فقط محصولاتِ ثبت‌شده در فهرست ارقام">
       </label>
-      <label class="f"><span>تاریخ ارسال (شمسی)</span><input data-p="date" value="${esc(p.date ? dispJalali(p.date) : '')}" placeholder="مثلاً 1405/08/10" inputmode="numeric"></label>
+      <label class="f"><span>تاریخ ارسال (شمسی)</span><input data-p="date" value="${esc(p.date ? dispJalali(p.date) : '')}" placeholder="1405/08/10 یا 10/08/1405" inputmode="numeric"></label>
     </div>
     <div class="grid g3">
       <label class="f"><span>استان</span>
@@ -1680,7 +1688,7 @@ function renderPackDetailInner(){
         const raw = inp.value.trim();
         const jp = raw ? parseJalali(raw) : null;
         if(raw && !jp){
-          toast('تاریخ شمسی نامعتبر است — مثلاً 1405/08/10 (سال ۱۳۰۰ تا ۱۵۰۰)');
+          toast('تاریخ شمسی نامعتبر است — مثلاً 1405/08/10 یا 10/08/1405 (سال ۱۳۰۰ تا ۱۵۰۰)');
         } else {
           inp.value = jp ? fmtJalali(jp.jy, jp.jm, jp.jd) : '';
           p.date = inp.value;
@@ -1699,7 +1707,7 @@ function renderPackDetailInner(){
     const rawD = String(p.date || '').trim();
     const jpD = rawD ? parseJalali(rawD) : null;
     if(rawD && !jpD){
-      toast('تاریخ شمسی نامعتبر است — مثلاً 1405/08/10 (سال ۱۳۰۰ تا ۱۵۰۰)');
+      toast('تاریخ شمسی نامعتبر است — مثلاً 1405/08/10 یا 10/08/1405 (سال ۱۳۰۰ تا ۱۵۰۰)');
       const di = host.querySelector('[data-p="date"]');
       if(di) di.focus();
       return;
@@ -2749,7 +2757,7 @@ function filteredPacks(){
   const warn = $('#repDateWarn');
   if(warn){
     const bad = (from && fk === null) ? 'تاریخ «از» نامعتبر است' : (to && tk === null) ? 'تاریخ «تا» نامعتبر است' : '';
-    warn.textContent = bad ? bad + ' — مثلاً 1405/08/10؛ این بازه نادیده گرفته می‌شود' : '';
+    warn.textContent = bad ? bad + ' — مثلاً 1405/08/10 یا 10/08/1405؛ این بازه نادیده گرفته می‌شود' : '';
   }
   return DB.packs.filter(p => {
     const k = jKey(p.date || '');
