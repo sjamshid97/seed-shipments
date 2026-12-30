@@ -396,11 +396,12 @@ footer.foot .en{direction:ltr;font-size:11.5px;margin-top:2px}
     <div class="card">
       <h2>گزارش‌گیری <span class="tag">PDF / Word / اکسل</span></h2>
       <div class="grid g4">
-        <label class="f"><span>از تاریخ ارسال (شمسی)</span><input id="repFrom" placeholder="1404/01/01"></label>
-        <label class="f"><span>تا تاریخ</span><input id="repTo" placeholder="1404/12/29"></label>
+        <label class="f"><span>از تاریخ ارسال (شمسی)</span><input id="repFrom" placeholder="مثلاً 1405/01/01" inputmode="numeric"></label>
+        <label class="f"><span>تا تاریخ</span><input id="repTo" placeholder="مثلاً 1405/12/29" inputmode="numeric"></label>
         <label class="f"><span>محصول</span><input id="repCrop" placeholder="همه"></label>
         <label class="f"><span>استان</span><input id="repProv" placeholder="همه"></label>
       </div>
+      <div class="hint" id="repDateWarn" style="color:var(--red);margin:6px 0 0"></div>
       <div class="row" style="margin-bottom:12px">
         <span class="pill" id="repCount">—</span>
         <button class="sm" id="repClear">پاک‌کردن فیلترها</button>
@@ -875,6 +876,62 @@ function jParse(s){
   const m = String(normDigits(s == null ? '' : s)).match(/(\d{4})\D+(\d{1,2})/);
   return m ? { y: +m[1], m: +m[2] } : null;
 }
+/* ---------------- اعتبارسنجی و یکدست‌سازی تاریخ شمسی ----------------
+   قواعد مطابق پکیج @kashi-ui/persian (MIT) — دیزاین‌سیستم کاشی */
+function gFromJ(jy, jm, jd){
+  // تاریخ میلادیِ یک روز شمسی — نوروز را با همان jFromG پیدا می‌کند
+  let n = null;
+  for(let day = 15; day <= 25; day++){
+    const d = new Date(jy + 621, 2, day);
+    const j = jFromG(d.getFullYear(), d.getMonth() + 1, d.getDate());
+    if(j[0] === jy && j[1] === 1 && j[2] === 1){ n = d; break; }
+  }
+  if(!n) return null;
+  const doy = (jm <= 7 ? (jm - 1) * 31 : 186 + (jm - 7) * 30) + (jd - 1);
+  return new Date(n.getFullYear(), n.getMonth(), n.getDate() + doy);
+}
+function isLeapJalaliYear(jy){
+  const d = gFromJ(jy, 12, 30);
+  if(!d) return false;
+  const j = jFromG(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  return j[0] === jy && j[1] === 12 && j[2] === 30;
+}
+function jMonthLength(jy, jm){
+  if(jm < 1 || jm > 12) return 0;
+  if(jm <= 6) return 31;
+  if(jm <= 11) return 30;
+  return isLeapJalaliYear(jy) ? 30 : 29;
+}
+/** خواندن تاریخ شمسی از متن کاربر — ارقام فارسی/عربی، جداکنندهٔ / - . و روز/ماه بدون صفر */
+function parseJalali(text){
+  const m = String(normDigits(text == null ? '' : text)).trim().match(/^(\d{4})\s*[\/\-.،,]\s*(\d{1,2})\s*[\/\-.،,]\s*(\d{1,2})$/);
+  if(!m) return null;
+  const jy = +m[1], jm = +m[2], jd = +m[3];
+  if(jy < 1300 || jy > 1500) return null;
+  if(jm < 1 || jm > 12) return null;
+  if(jd < 1 || jd > jMonthLength(jy, jm)) return null;
+  return { jy, jm, jd };
+}
+function fmtJalali(jy, jm, jd){ return jy + '/' + pad2(jm) + '/' + pad2(jd); }
+/** کلید عددی برای مقایسه و مرتب‌سازی درست — حتی با تاریخ‌های قدیمی بدون صفر */
+function jKey(text){
+  const p = parseJalali(text);
+  return p ? p.jy * 10000 + p.jm * 100 + p.jd : null;
+}
+/** نمایش یکدست تاریخ — اگر قابل خواندن باشد با صفر، وگرنه همان متن کاربر */
+function dispJalali(text){
+  const p = parseJalali(text);
+  return p ? fmtJalali(p.jy, p.jm, p.jd) : String(text == null ? '' : text).trim();
+}
+/** مرتب‌سازی نزولی بر اساس تاریخ — تاریخ‌های نامعتبر آخر */
+function jSortDesc(a, b){
+  const ka = jKey(a.date || ''), kb = jKey(b.date || '');
+  if(ka === null && kb === null) return 0;
+  if(ka === null) return 1;
+  if(kb === null) return -1;
+  return kb - ka;
+}
+
 /** حذف نویسه‌هایی که ویندوز در نام فایل نمی‌پذیرد */
 function fileSafe(s){
   return String(s == null ? '' : s)
@@ -900,7 +957,7 @@ function packFileStem(p){
 function packsFileStem(packs){
   const arr = (packs || []).filter(Boolean);
   if(arr.length === 1) return packFileStem(arr[0]);
-  const first = arr.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0];
+  const first = arr.slice().sort(jSortDesc)[0];
   const j = first ? (jParse(first.date) || jParse(todayJ())) : jParse(todayJ());
   return fileSafe('نمونه ارسالی ' + faN(arr.length) + ' بسته ' + (jMonthName(j.m) + ' ماه ' + j.y));
 }
@@ -1017,13 +1074,13 @@ function renderHome(){
     return;
   }
   const cnt = $('#homePackCount'); if(cnt) cnt.textContent = faN(DB.packs.length) + ' بسته';
-  box.innerHTML = DB.packs.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(p => `
+  box.innerHTML = DB.packs.slice().sort(jSortDesc).map(p => `
     <div class="pack" data-open="${p.id}">
       <div class="code">${esc(p.code || '—')}</div>
       <div class="mid">
         <b>${esc(p.crop || 'بدون محصول')} <span class="pill">${faN((p.samples || []).length)} نمونه</span>
            <span class="pill st${trackIndexOf((p.track || {}).status || TRACK_STATUSES[0])}">${esc((p.track || {}).status || TRACK_STATUSES[0])}</span></b>
-        <span>${esc([p.province, p.city].filter(Boolean).join(' – ') || 'بدون مقصد')} · ${esc(p.date || '')}${p.farmerName ? ' · ' + esc(p.farmerName) : ''}</span>
+        <span>${esc([p.province, p.city].filter(Boolean).join(' – ') || 'بدون مقصد')} · ${esc(p.date ? dispJalali(p.date) : '')}${p.farmerName ? ' · ' + esc(p.farmerName) : ''}</span>
       </div>
       <div class="side">باز کردن ›</div>
     </div>`).join('');
@@ -1164,7 +1221,7 @@ function renderPackList(){
   const q = UI.packQ.trim().toLowerCase();
   const list = DB.packs
     .filter(p => !q || packSearchText(p).includes(q))
-    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    .sort(jSortDesc);
   const box = $('#packList');
   if(!list.length){
     box.innerHTML = '<div class="empty">' + (DB.packs.length ? 'چیزی با این جست‌وجو پیدا نشد.' : 'هنوز بسته‌ای نساخته‌اید.') + '</div>';
@@ -1178,7 +1235,7 @@ function renderPackList(){
       <div class="code">${esc(p.code || '—')}</div>
       <div class="mid">
         <b>${esc(p.crop || 'بدون محصول')}</b>
-        <span>${esc([p.province, p.city].filter(Boolean).join(' – ') || 'بدون مقصد')} · تاریخ: ${esc(p.date || '—')}
+        <span>${esc([p.province, p.city].filter(Boolean).join(' – ') || 'بدون مقصد')} · تاریخ: ${esc(p.date ? dispJalali(p.date) : '—')}
         ${p.farmerName ? ' · 👨‍🌾 ' + esc(p.farmerName) : ''}</span>
       </div>
       <div class="side">
@@ -1516,7 +1573,7 @@ function renderPackDetailInner(){
         <input data-p="crop" data-sug="crop" autocomplete="off" value="${esc(p.crop)}"
                placeholder="کلیک کنید: فقط محصولاتِ ثبت‌شده در فهرست ارقام">
       </label>
-      <label class="f"><span>تاریخ ارسال (شمسی)</span><input data-p="date" value="${esc(p.date)}" placeholder="1404/09/30"></label>
+      <label class="f"><span>تاریخ ارسال (شمسی)</span><input data-p="date" value="${esc(p.date ? dispJalali(p.date) : '')}" placeholder="مثلاً 1405/08/10" inputmode="numeric"></label>
     </div>
     <div class="grid g3">
       <label class="f"><span>استان</span>
@@ -1588,6 +1645,7 @@ function renderPackDetailInner(){
   host.querySelectorAll('[data-p]').forEach(inp => {
     const k = inp.dataset.p;
     inp.addEventListener('input', () => {
+      if(k === 'date') return;               // تاریخ فقط با اعتبارسنجی موقع ترک کردن کادر ذخیره می‌شود
       p[k] = inp.value;
       if(k === 'farmerName'){
         const f = DB.farmers.find(x => x.name === inp.value);
@@ -1615,6 +1673,18 @@ function renderPackDetailInner(){
           attachSuggest(cityInp, () => cityNames(p.province), 'شهرستانی ثبت نشده');
         }
       }
+      if(k === 'date'){
+        const raw = inp.value.trim();
+        const jp = raw ? parseJalali(raw) : null;
+        if(raw && !jp){
+          toast('تاریخ شمسی نامعتبر است — مثلاً 1405/08/10 (سال ۱۳۰۰ تا ۱۵۰۰)');
+        } else {
+          inp.value = jp ? fmtJalali(jp.jy, jp.jm, jp.jd) : '';
+          p.date = inp.value;
+        }
+        save();
+        return;
+      }
       if(k === 'city'){ save(); }
       if(k === 'code'){ save(); packRerenderSoon(); }
     });
@@ -1622,6 +1692,16 @@ function renderPackDetailInner(){
   const doSave = () => {
     // مقادیر لحظه‌ای کادرها را جمع کن (اگر کاربر هنوز کادر را ترک نکرده باشد)
     host.querySelectorAll('[data-p]').forEach(inp => { p[inp.dataset.p] = inp.value; });
+    // تاریخ شمسی: اعتبارسنجی و یکدست‌سازی (مثلاً 1405/8/1 → 1405/08/01)
+    const rawD = String(p.date || '').trim();
+    const jpD = rawD ? parseJalali(rawD) : null;
+    if(rawD && !jpD){
+      toast('تاریخ شمسی نامعتبر است — مثلاً 1405/08/10 (سال ۱۳۰۰ تا ۱۵۰۰)');
+      const di = host.querySelector('[data-p="date"]');
+      if(di) di.focus();
+      return;
+    }
+    p.date = jpD ? fmtJalali(jpD.jy, jpD.jm, jpD.jd) : '';
     host.querySelectorAll('#sampleTable [data-sid]').forEach(el => {
       const s = (p.samples || []).find(x => x.id === el.dataset.sid);
       if(s) s[el.dataset.k] = el.value;
@@ -2337,7 +2417,7 @@ function labelHTML(s, p, st, k, mode){
   }
   const sl = parseInt(st.subLines, 10) || 0;
   if(sl >= 1 && p.farmerName) parts.push(`<div class="sub">${esc(p.farmerName)}</div>`);
-  if(sl >= 2 && p.date) parts.push(`<div class="sub">${esc(p.date)}</div>`);
+  if(sl >= 2 && p.date) parts.push(`<div class="sub">${esc(dispJalali(p.date))}</div>`);
   const bs = String(st.border);
   const border = bs === '0' ? 'border:0' : (bs === '1' ? 'border:.4mm solid #111' : 'border:.9mm double #111');
   return `<div class="lbl" style="--k:${k};${border}">${parts.join('')}</div>`;
@@ -2566,7 +2646,7 @@ function packReportHTML(packs, opts){
     html += `<h1>لیست نمونه‌های ارسالی ${esc(p.crop || '')}</h1>
       <div class="rsub">
         ${p.province || p.city ? 'به استان ' + esc(p.province || '') + (p.city ? ' – شهرستان ' + esc(p.city) : '') + ' · ' : ''}
-        تاریخ ارسال ${esc(enD(p.date))}
+        تاریخ ارسال ${esc(enD(dispJalali(p.date)))}
         ${p.farmerName ? ' · کشاورز: ' + esc(p.farmerName) : ''}
         ${p.note ? ' · ' + esc(p.note) : ''}
       </div>
@@ -2646,7 +2726,7 @@ function summaryReportHTML(packs){
       <tbody>${rows.map((r, i) => `<tr>
         <td class="c">${faN(i + 1)}</td><td>${esc(r.p.crop || '')}</td>
         <td>${esc([r.p.province, r.p.city].filter(Boolean).join(' – '))}</td>
-        <td class="c">${esc(enD(r.p.date))}</td><td class="c">${enD(r.n)}</td>
+        <td class="c">${esc(enD(dispJalali(r.p.date)))}</td><td class="c">${enD(r.n)}</td>
         <td class="c">${enD(r.tot)} ${esc(r.unit)}</td><td>${esc(r.p.farmerName || '')}</td>
       </tr>`).join('')}</tbody>
       <tfoot><tr><th class="c" colspan="4">مجموع کل</th><th class="c">${enD(rows.reduce((a, r) => a + r.n, 0))}</th>
@@ -2657,19 +2737,31 @@ function summaryReportHTML(packs){
 }
 
 function filteredPacks(){
-  const from = normDigits($('#repFrom').value).trim();
-  const to = normDigits($('#repTo').value).trim();
+  const from = $('#repFrom').value.trim();
+  const to = $('#repTo').value.trim();
   const crop = $('#repCrop').value.trim().toLowerCase();
   const prov = $('#repProv').value.trim().toLowerCase();
+  const fk = from ? jKey(from) : null;
+  const tk = to ? jKey(to) : null;
+  const warn = $('#repDateWarn');
+  if(warn){
+    const bad = (from && fk === null) ? 'تاریخ «از» نامعتبر است' : (to && tk === null) ? 'تاریخ «تا» نامعتبر است' : '';
+    warn.textContent = bad ? bad + ' — مثلاً 1405/08/10؛ این بازه نادیده گرفته می‌شود' : '';
+  }
   return DB.packs.filter(p => {
-    const d = normDigits(p.date || '');
-    if(from && d && d < from) return false;
-    if(to && d && d > to) return false;
-    if(from && !d) return false;
+    const k = jKey(p.date || '');
+    if(fk !== null && (k === null || k < fk)) return false;
+    if(tk !== null && (k === null || k > tk)) return false;
     if(crop && !(p.crop || '').toLowerCase().includes(crop)) return false;
     if(prov && !(p.province || '').toLowerCase().includes(prov)) return false;
     return true;
-  }).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  }).sort((a, b) => {
+    const ka = jKey(a.date || ''), kb = jKey(b.date || '');
+    if(ka === null && kb === null) return 0;
+    if(ka === null) return 1;
+    if(kb === null) return -1;
+    return ka - kb;
+  });
 }
 function renderReports(){
   const packs = filteredPacks();
@@ -2683,7 +2775,7 @@ function renderReports(){
       <td><b>${esc(p.code || '')}</b></td>
       <td>${esc(p.crop || '')}</td>
       <td>${esc([p.province, p.city].filter(Boolean).join(' – ') || '—')}</td>
-      <td>${esc(p.date || '')}</td>
+      <td>${esc(p.date ? dispJalali(p.date) : '')}</td>
       <td style="text-align:center">${faN((p.samples || []).length)}</td>
       <td style="text-align:center">${faN(tot)} ${esc(unit)}</td>
       <td style="text-align:center"><button class="sm" data-rp="${p.id}">گزارش</button></td>

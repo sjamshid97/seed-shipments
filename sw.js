@@ -1,6 +1,6 @@
-/* Service Worker — سامانهٔ ارسال نمونه‌های آزمایشی (نسخه 1.6.1)
+/* Service Worker — سامانهٔ ارسال نمونه‌های آزمایشی (نسخه 1.6.2)
    هدف: باز شدن برنامه بدون اینترنت + دریافت نسخهٔ تازه با یک رفرش */
-const CACHE = 'seedsend-v1.6.1';
+const CACHE = 'seedsend-v1.6.2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
